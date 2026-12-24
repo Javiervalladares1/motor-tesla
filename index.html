@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Motor para Tesla</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14366b">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23f6f5f1'/><path d='M16 16 25 8' stroke='%23d9261c' stroke-width='3.5' stroke-linecap='round'/><circle cx='16' cy='16' r='4' fill='%23181a1c'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--pintura:#14366b;--cara:light-dark(#f6f5f1,#17191b);--tinta:light-dark(#181a1c,#f1efe9);--rojo:light-dark(#d9261c,#ff4a3d);--gris:light-dark(#5c6064,#a6a9ab)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--pintura);color:#fff;font:500 18px/1.35 "Barlow Semi Condensed","Roboto Condensed","Arial Narrow",sans-serif;transition:background .5s;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overflow-x:clip}
+@media(prefers-color-scheme:dark){body{background:color-mix(in srgb,var(--pintura) 55%,#000)}}
+main{min-height:100%;display:grid;gap:clamp(16px,3vw,48px);align-items:center;max-width:1500px;margin:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,3vw) max(16px,env(safe-area-inset-bottom))}
+#reloj{display:block;width:100%;max-width:min(92vw,56vh);margin:auto}
+@media(min-width:820px) and (orientation:landscape){main{grid-template-columns:1.1fr 1fr}#reloj{max-width:min(50vw,90vh)}}
+h1{font-size:34px;line-height:1.05;font-weight:700;margin:0}
+.panel{display:grid;gap:18px;width:100%;max-width:620px;margin:auto}
+button{font:inherit;font-weight:600;color:#fff;background:#ffffff1f;border:0;border-radius:10px;min-height:56px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button[aria-pressed=true],button[aria-checked=true]{background:#fff;color:#181a1c}
+.motores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.motores button{text-align:left;line-height:1.15;min-height:68px}
+.motores b{display:block;font-size:22px;font-weight:700}
+.motores span{font-size:16px;font-weight:500}
+.modo{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#llave{min-height:76px;font-size:26px;font-weight:700;background:#d9261c;color:#fff;box-shadow:0 0 0 2px #ffffff59}
+#llave[aria-pressed=true]{background:#181a1c}
+.pedales{display:grid;grid-template-columns:1fr 1.6fr;gap:8px}
+.pedales button{min-height:92px;font-size:21px;touch-action:none}
+.pedales button.pisa{background:#fff;color:#181a1c}
+.pedales button:disabled{opacity:.45;cursor:default}
+.pedales.solo{grid-template-columns:1fr}.solo #freno{display:none}
+label{display:flex;align-items:center;gap:16px;min-height:44px}
+input[type=range]{flex:1;height:44px;margin:0;accent-color:#fff}
+#aviso{margin:0;min-height:2.7em}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+details p{margin:4px 0 10px}details button{width:100%}
+svg text{font-family:inherit}
+@media(prefers-reduced-motion:reduce){body{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <svg id="reloj" viewBox="0 0 400 400" role="img" aria-label="Tacómetro">
+    <circle cx="200" cy="200" r="198" fill="#0e0f10"/>
+    <circle cx="200" cy="200" r="194" fill="#c9cbcc"/>
+    <circle cx="200" cy="200" r="187" fill="var(--cara)"/>
+    <g id="escala"></g>
+    <text x="200" y="121" text-anchor="middle" font-size="15" fill="var(--gris)">rpm × 1000</text>
+    <g id="aguja"><path d="M194 226 197.6 48 Q200 42 202.4 48L206 226Z" fill="var(--rojo)"/></g>
+    <circle cx="200" cy="200" r="21" fill="#181a1c"/><circle cx="200" cy="200" r="16" fill="#2c2f32"/>
+    <text id="vel" x="200" y="300" text-anchor="middle" font-size="68" font-weight="700" fill="var(--tinta)">0</text>
+    <text x="200" y="322" text-anchor="middle" font-size="17" fill="var(--gris)">km/h</text>
+    <text id="marcha" x="200" y="362" text-anchor="middle" font-size="32" font-weight="700" fill="var(--tinta)">N</text>
+  </svg>
+
+  <section class="panel">
+    <h1>Motor para Tesla</h1>
+    <div class="motores" id="motores" role="radiogroup" aria-label="Motor"></div>
+    <div class="modo">
+      <button id="m-carro" aria-pressed="true">Seguir al carro</button>
+      <button id="m-prueba" aria-pressed="false">Probar sin manejar</button>
+    </div>
+    <button id="llave" aria-pressed="false">Encender motor</button>
+    <p id="aviso" role="status"></p>
+    <div class="pedales solo" id="pedales">
+      <button id="freno">Freno</button>
+      <button id="gas">Acelerador</button>
+    </div>
+    <label for="vol">Volumen <input id="vol" type="range" min="0" max="100" value="80"></label>
+    <details>
+      <summary>¿No suena?</summary>
+      <p>Sube el volumen del carro o del celular. Si sigue en silencio, prueba la otra salida de audio.</p>
+      <button id="salida" aria-pressed="false">Usar salida de audio alterna</button>
+    </details>
+  </section>
+</main>
+<audio id="alterna" playsinline></audio>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const MOTORES = [
+  { id: 'v8',    n: 'V8',     d: 'americano',   color: '#14366b', corte: 6600, max: 8 },
+  { id: 'v8p',   n: 'V8',     d: 'italiano',    color: '#a3150f', corte: 9000, max: 10 },
+  { id: 'v10',   n: 'V10',    d: 'atmosférico', color: '#0d5f63', corte: 8700, max: 10 },
+  { id: 'v12',   n: 'V12',    d: 'gran turismo', color: '#5a1230', corte: 8800, max: 10 },
+  { id: 'boxer', n: '6 bóxer', d: 'de pista',   color: '#4a4f55', corte: 8400, max: 10 },
+  { id: 'l4t',   n: '4 turbo', d: 'de rally',   color: '#1c58b8', corte: 7300, max: 9 },
+];
+const guardado = (k, x) => { try { return localStorage.getItem(k) ?? x; } catch { return x; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+let motor = MOTORES.find((m) => m.id === guardado('motor')) || MOTORES[0];
+let modo = 'carro', prendido = false, ctx, nodo, volumen, limitador, flujo, vigia, bloqueo;
+let est = { rpm: 0, kmh: 0, marcha: 0, neutro: true }, tAguja = 0;
+const enviar = (d) => nodo && nodo.port.postMessage(d);
+const aviso = (t) => { if ($('aviso').textContent !== t) $('aviso').textContent = t; };
+
+// ---------- tacómetro ----------
+const grados = (rpm) => -130 + 260 * Math.min(rpm / (motor.max * 1000), 1.02);
+const punto = (g, r) => { const a = (g - 90) * Math.PI / 180; return [200 + r * Math.cos(a), 200 + r * Math.sin(a)]; };
+function dibujar() {
+  let h = '';
+  const [x0, y0] = punto(grados(motor.corte), 177), [x1, y1] = punto(grados(motor.max * 1000), 177);
+  h += `<path d="M${x0} ${y0}A177 177 0 0 1 ${x1} ${y1}" fill="none" stroke="var(--rojo)" stroke-width="10"/>`;
+  for (let i = 0; i <= motor.max * 5; i++) {
+    const g = grados(i * 200), mayor = i % 5 === 0;
+    const [a, b] = punto(g, 182), [c, d] = punto(g, mayor ? 160 : 171);
+    h += `<path d="M${a} ${b}L${c} ${d}" stroke="var(--tinta)" stroke-width="${mayor ? 4 : 1.6}"/>`;
+    if (mayor) {
+      const [x, y] = punto(g, 137);
+      h += `<text x="${x}" y="${y + 11}" text-anchor="middle" font-size="32" font-weight="600" fill="var(${i * 200 >= motor.corte ? '--rojo' : '--tinta'})">${i / 5}</text>`;
+    }
+  }
+  $('escala').innerHTML = h;
+  document.documentElement.style.setProperty('--pintura', motor.color);
+  document.querySelector('meta[name=theme-color]').content = motor.color;
+  for (const b of $('motores').children) b.setAttribute('aria-checked', b.dataset.id === motor.id);
+}
+function cuadro() {
+  tAguja += (est.rpm - tAguja) * 0.35;
+  $('aguja').setAttribute('transform', `rotate(${grados(tAguja).toFixed(2)} 200 200)`);
+  $('vel').textContent = Math.round(est.kmh);
+  $('marcha').textContent = est.neutro ? 'N' : est.marcha + 1;
+  $('gas').disabled = modo === 'carro' && !est.neutro;
+  requestAnimationFrame(cuadro);
+}
+
+// ---------- audio ----------
+async function crearAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  ctx.resume();
+  if (!ctx.audioWorklet) throw new Error('Este navegador no permite generar el sonido. Abre la página con https:// o desde el celular.');
+  await ctx.audioWorklet.addModule('motor-worklet.js');
+  nodo = new AudioWorkletNode(ctx, 'motor', { numberOfInputs: 0, outputChannelCount: [2] });
+  nodo.port.onmessage = (e) => { est = e.data; };
+  volumen = ctx.createGain();
+  limitador = ctx.createDynamicsCompressor();
+  Object.entries({ threshold: -8, knee: 6, ratio: 12, attack: 0.003, release: 0.12 }).forEach(([k, v]) => { limitador[k].value = v; });
+  nodo.connect(volumen).connect(limitador).connect(ctx.destination);
+  ponerVolumen();
+  enviar({ motor: motor.id, modo });
+}
+const ponerVolumen = () => { const v = $('vol').value / 100; if (volumen) volumen.gain.setTargetAtTime(v * v * 1.6, ctx.currentTime, 0.03); };
+
+async function salidaAlterna(si) {
+  $('salida').setAttribute('aria-pressed', si);
+  $('salida').textContent = si ? 'Volver a la salida normal' : 'Usar salida de audio alterna';
+  if (!ctx || !limitador) return;
+  limitador.disconnect();
+  if (si) {
+    flujo = flujo || ctx.createMediaStreamDestination();
+    limitador.connect(flujo);
+    $('alterna').srcObject = flujo.stream;
+    try { await $('alterna').play(); } catch { aviso('El navegador bloqueó la salida alterna. Toca el botón otra vez.'); }
+  } else { $('alterna').pause(); limitador.connect(ctx.destination); }
+}
+
+// ---------- GPS ----------
+let ultimo = null, tFix = 0, descartes = 0;
+const distancia = (a, b) => {
+  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
+  return Math.hypot(x, y) * 6371000;
+};
+function posicion({ coords: c, timestamp }) {
+  const p = { lat: c.latitude, lon: c.longitude, t: timestamp, prec: c.accuracy };
+  let v = c.speed;
+  if (typeof v !== 'number' || !(v >= 0)) {           // sin velocidad directa: se calcula con dos posiciones
+    if (!ultimo) { ultimo = p; tFix = performance.now(); return; }
+    const dt = (p.t - ultimo.t) / 1000;
+    if (dt < 0.7) return;
+    const d = distancia(ultimo, p);
+    v = p.prec > 40 || d < 1.5 ? 0 : d / dt;
+  }
+  const dt = ultimo ? Math.max((p.t - ultimo.t) / 1000, 0.3) : 1;
+  const salto = ultimo && ultimo.v !== undefined && Math.abs(v - ultimo.v) / dt > 14;
+  if (v > 90 || (salto && ++descartes < 3)) return;   // lecturas imposibles
+  descartes = 0; p.v = v; ultimo = p; tFix = performance.now();
+  enviar({ gps: v });
+}
+function seguir() {
+  dejarDeSeguir();
+  if (!navigator.geolocation) return aviso('Este navegador no da la velocidad. Abre la página en tu celular y conéctalo al carro por Bluetooth.');
+  aviso('Buscando señal de GPS. Acepta el permiso de ubicación.');
+  vigia = navigator.geolocation.watchPosition(posicion, (e) => {
+    aviso(e.code === 1
+      ? 'La ubicación está bloqueada, así que el motor no puede seguir al carro. Permítela en el navegador o abre la página en tu celular por Bluetooth.'
+      : 'No hay señal de GPS. El motor seguirá en ralentí hasta recuperarla.');
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+function dejarDeSeguir() { if (vigia !== undefined) navigator.geolocation.clearWatch(vigia); vigia = undefined; ultimo = null; tFix = 0; descartes = 0; }
+setInterval(() => {
+  if (!prendido || modo !== 'carro' || !tFix) return;
+  const s = (performance.now() - tFix) / 1000;
+  aviso(s > 5 ? `El GPS lleva ${Math.round(s)} s sin actualizarse.` : `Siguiendo la velocidad del carro. Precisión del GPS: ±${Math.round(ultimo.prec)} m.`);
+}, 1000);
+
+// ---------- controles ----------
+const reposo = () => aviso(modo === 'carro'
+  ? 'Elige un motor y enciéndelo antes de arrancar. El sonido sigue la velocidad del GPS.'
+  : 'Mantén presionado el acelerador para simular que manejas.');
+
+async function llave() {
+  if (prendido) {
+    prendido = false; enviar({ encender: false }); dejarDeSeguir(); bloqueo?.release?.().catch(() => {}); bloqueo = null; reposo();
+  } else {
+    $('llave').disabled = true;
+    try {
+      if (!nodo) { await crearAudio(); if ($('salida').getAttribute('aria-pressed') === 'true') await salidaAlterna(true); }
+      await ctx.resume();
+      prendido = true; enviar({ encender: true });
+      if (modo === 'carro') seguir(); else reposo();
+      pedirPantalla();
+    } catch (e) { aviso(nodo ? 'No se pudo iniciar el audio. Vuelve a intentarlo.' : e.message); ctx?.close?.(); ctx = nodo = undefined; }
+    $('llave').disabled = false;
+  }
+  $('llave').setAttribute('aria-pressed', prendido);
+  $('llave').textContent = prendido ? 'Apagar motor' : 'Encender motor';
+}
+async function pedirPantalla() { try { bloqueo = await navigator.wakeLock?.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) soltar();
+  else if (prendido) { ctx.resume(); pedirPantalla(); }
+});
+
+function cambiarModo(m) {
+  if (m === modo) return;
+  modo = m; soltar(); enviar({ modo });
+  $('m-carro').setAttribute('aria-pressed', m === 'carro'); $('m-prueba').setAttribute('aria-pressed', m === 'prueba');
+  $('pedales').classList.toggle('solo', m === 'carro');
+  $('gas').textContent = m === 'carro' ? 'Acelerar en neutro' : 'Acelerador';
+  dejarDeSeguir();
+  if (prendido && m === 'carro') seguir(); else reposo();
+}
+function pedal(id, v) { $(id).classList.toggle('pisa', v > 0); enviar({ [id]: v }); }
+const soltar = () => { pedal('gas', 0); pedal('freno', 0); };
+for (const id of ['gas', 'freno']) {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => { try { b.setPointerCapture(e.pointerId); } catch {} pedal(id, 1); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(ev, () => pedal(id, 0));
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+const TECLAS = { ArrowUp: 'gas', ArrowDown: 'freno' };
+for (const [ev, v] of [['keydown', 1], ['keyup', 0]]) addEventListener(ev, (e) => {
+  const id = TECLAS[e.key];
+  if (!id || e.repeat || e.target.matches?.('input')) return;
+  e.preventDefault(); if (id === 'gas' || modo === 'prueba') pedal(id, v);
+});
+
+$('motores').innerHTML = MOTORES.map((m) => `<button role="radio" data-id="${m.id}"><b>${m.n}</b><span>${m.d}</span></button>`).join('');
+$('motores').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  motor = MOTORES.find((m) => m.id === b.dataset.id); guardar('motor', motor.id); enviar({ motor: motor.id }); dibujar();
+});
+$('llave').addEventListener('click', llave);
+$('m-carro').addEventListener('click', () => cambiarModo('carro'));
+$('m-prueba').addEventListener('click', () => cambiarModo('prueba'));
+$('salida').addEventListener('click', () => salidaAlterna($('salida').getAttribute('aria-pressed') !== 'true'));
+$('vol').value = guardado('vol', 80);
+$('vol').addEventListener('input', () => { guardar('vol', $('vol').value); ponerVolumen(); });
+$('gas').textContent = 'Acelerar en neutro';
+dibujar(); reposo(); cuadro();
+}
+</script>
+</body>
+</html>
