@@ -5,6 +5,7 @@ Página web que suena como un motor de combustión y sigue la velocidad del carr
 https://javiervalladares1.github.io/motor-tesla/
 
 - `index.html`: pantalla, controles y lectura del GPS.
+- `velocidad.js`: velocidad a partir de un GPS imperfecto y del acelerómetro del celular.
 - `motor-worklet.js`: caja de cambios y síntesis del sonido (AudioWorklet).
 
 Necesita HTTPS, o `localhost` para probarla:

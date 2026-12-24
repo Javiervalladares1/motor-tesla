@@ -38,6 +38,7 @@ label{display:flex;align-items:center;gap:16px;min-height:44px}
 input[type=range]{flex:1;height:44px;margin:0;accent-color:#fff}
 #aviso{margin:0;min-height:2.7em}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:4px 0 10px}dd{margin:0;font-weight:700}
 details p{margin:4px 0 10px}details button{width:100%}
 svg text{font-family:inherit}
 @media(prefers-reduced-motion:reduce){body{transition:none}}
@@ -73,13 +74,20 @@ svg text{font-family:inherit}
     </div>
     <label for="vol">Volumen <input id="vol" type="range" min="0" max="100" value="80"></label>
     <details>
+      <summary>Datos del GPS</summary>
+      <dl id="datos"><dt>Estado</dt><dd>enciende el motor para ver los datos</dd></dl>
+      <p>Si la ubicación quedó bloqueada en el Tesla, borra los datos del navegador en Controles &gt; Servicio y acepta el permiso al volver a entrar. Eso puede cerrar tus sesiones en otras páginas.</p>
+      <p>En el celular, actívala en los permisos del navegador, fija el teléfono en un soporte y deja la pantalla encendida.</p>
+    </details>
+    <details>
       <summary>¿No suena?</summary>
-      <p>Sube el volumen del carro o del celular. Si sigue en silencio, prueba la otra salida de audio.</p>
+      <p>Sube el volumen del carro o del celular. En iPhone, quita el modo silencio. Si sigue sin sonar, prueba la otra salida de audio.</p>
       <button id="salida" aria-pressed="false">Usar salida de audio alterna</button>
     </details>
   </section>
 </main>
 <audio id="alterna" playsinline></audio>
+<script src="velocidad.js?v=2"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
@@ -135,7 +143,7 @@ async function crearAudio() {
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   ctx.resume();
   if (!ctx.audioWorklet) throw new Error('Este navegador no permite generar el sonido. Abre la página con https:// o desde el celular.');
-  await ctx.audioWorklet.addModule('motor-worklet.js');
+  await ctx.audioWorklet.addModule('motor-worklet.js?v=2');
   nodo = new AudioWorkletNode(ctx, 'motor', { numberOfInputs: 0, outputChannelCount: [2] });
   nodo.port.onmessage = (e) => { est = e.data; };
   volumen = ctx.createGain();
@@ -161,43 +169,94 @@ async function salidaAlterna(si) {
 }
 
 // ---------- GPS ----------
-let ultimo = null, tFix = 0, descartes = 0;
-const distancia = (a, b) => {
-  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
-  return Math.hypot(x, y) * 6371000;
-};
-function posicion({ coords: c, timestamp }) {
-  const p = { lat: c.latitude, lon: c.longitude, t: timestamp, prec: c.accuracy };
-  let v = c.speed;
-  if (typeof v !== 'number' || !(v >= 0)) {           // sin velocidad directa: se calcula con dos posiciones
-    if (!ultimo) { ultimo = p; tFix = performance.now(); return; }
-    const dt = (p.t - ultimo.t) / 1000;
-    if (dt < 0.7) return;
-    const d = distancia(ultimo, p);
-    v = p.prec > 40 || d < 1.5 ? 0 : d / dt;
-  }
-  const dt = ultimo ? Math.max((p.t - ultimo.t) / 1000, 0.3) : 1;
-  const salto = ultimo && ultimo.v !== undefined && Math.abs(v - ultimo.v) / dt > 14;
-  if (v > 90 || (salto && ++descartes < 3)) return;   // lecturas imposibles
-  descartes = 0; p.v = v; ultimo = p; tFix = performance.now();
-  enviar({ gps: v });
+const LENTO = { enableHighAccuracy: false, maximumAge: 0, timeout: 6000 }, FINO = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
+let tAcel = 0, movNegado = false, vel, sensor, prec = 0, tFix = 0, tVel = 0, tVigia = 0, bloqueado = false, respondio = false, relojTrabado = false, pidiendo = false, error = '', lecturas = 0, intentos = 0, rescates = 0;
+const ahora = () => performance.now() / 1000;
+
+function posicion({ coords: c, timestamp }, aMano) {
+  if (modo !== 'carro' || !prendido) return;
+  respondio = true; bloqueado = false;
+  vel.conSensor = sensor.visto;
+  const antes = vel.h[vel.h.length - 1];
+  // Lecturas nuevas con la hora congelada: desde ahí se usa la hora de llegada.
+  if (!relojTrabado && antes && timestamp <= antes.t && (c.latitude !== antes.lat || c.longitude !== antes.lon)) { relojTrabado = true; vel = new Velocimetro(); return; }
+  if (relojTrabado) timestamp = Date.now();
+  const v = vel.leer({ lat: c.latitude, lon: c.longitude, speed: c.speed, prec: c.accuracy, t: timestamp });
+  if (antes && timestamp <= antes.t) return;          // la misma lectura otra vez: no cuenta como señal nueva
+  rescates = aMano === true ? rescates + 1 : 0;
+  tFix = ahora(); prec = c.accuracy; lecturas++; error = '';
+  if (v === null) return;
+  tVel = tFix;
+  enviar({ gps: sensor.gps(v, tFix) });
+}
+function falla(e) {
+  respondio = true;
+  if (e.code === 1) { bloqueado = true; error = 'permiso de ubicación rechazado'; }
+  else error = e.code === 3 ? 'el GPS tardó demasiado' : 'posición no disponible';
+}
+function vigilar() {
+  if (vigia !== undefined) navigator.geolocation.clearWatch(vigia);
+  tVigia = ahora();
+  vigia = navigator.geolocation.watchPosition(posicion, falla, FINO);
 }
 function seguir() {
   dejarDeSeguir();
-  if (!navigator.geolocation) return aviso('Este navegador no da la velocidad. Abre la página en tu celular y conéctalo al carro por Bluetooth.');
-  aviso('Buscando señal de GPS. Acepta el permiso de ubicación.');
-  vigia = navigator.geolocation.watchPosition(posicion, (e) => {
-    aviso(e.code === 1
-      ? 'La ubicación está bloqueada, así que el motor no puede seguir al carro. Permítela en el navegador o abre la página en tu celular por Bluetooth.'
-      : 'No hay señal de GPS. El motor seguirá en ralentí hasta recuperarla.');
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  if (!navigator.geolocation) { error = 'este navegador no ofrece ubicación'; return estadoGps(); }
+  vigilar(); estadoGps();
 }
-function dejarDeSeguir() { if (vigia !== undefined) navigator.geolocation.clearWatch(vigia); vigia = undefined; ultimo = null; tFix = 0; descartes = 0; }
-setInterval(() => {
-  if (!prendido || modo !== 'carro' || !tFix) return;
-  const s = (performance.now() - tFix) / 1000;
-  aviso(s > 5 ? `El GPS lleva ${Math.round(s)} s sin actualizarse.` : `Siguiendo la velocidad del carro. Precisión del GPS: ±${Math.round(ultimo.prec)} m.`);
-}, 1000);
+function dejarDeSeguir() {
+  if (vigia !== undefined) navigator.geolocation.clearWatch(vigia);
+  vigia = undefined; vel = new Velocimetro(); sensor = new Sensor();
+  tFix = tVel = lecturas = intentos = rescates = 0; bloqueado = respondio = relojTrabado = false; error = '';
+}
+// Si el seguimiento se traba, se pide la posición a mano y luego se reinicia.
+function rescatar() {
+  if (vigia === undefined || bloqueado || !respondio) return;
+  const s = ahora() - Math.max(tFix, tVigia);
+  if (s > 9 || (rescates && ahora() - tVigia > 15)) { intentos++; vigilar(); }
+  if (s > (rescates > 1 ? 0.5 : 2.5) && !pidiendo) {
+    pidiendo = true;
+    navigator.geolocation.getCurrentPosition((p) => { pidiendo = false; posicion(p, true); }, (e) => { pidiendo = false; falla(e); }, intentos % 2 ? LENTO : { ...FINO, timeout: 5000 });
+  }
+}
+function estadoGps() {
+  if (!prendido || modo !== 'carro') return;
+  const s = ahora() - tFix;
+  if (!navigator.geolocation) aviso('Este navegador no da la velocidad. Abre la página en tu celular y conéctalo al carro por Bluetooth.');
+  else if (bloqueado) aviso('La ubicación está bloqueada, así que el motor no puede seguir al carro. Abre "Datos del GPS" para ver cómo permitirla.');
+  else if (!lecturas) aviso(respondio ? 'No hay señal de GPS. Sigo intentando; ayuda estar al aire libre.' : 'Buscando señal de GPS. Acepta el permiso de ubicación.');
+  else if (s > 4) aviso(`El GPS lleva ${Math.round(s)} s sin actualizarse. Intentando recuperarlo.`);
+  else if (!tVel) aviso('El GPS ya responde. Calculando la velocidad.');
+  else aviso(sensor.activo ? 'Siguiendo al carro con el GPS y el sensor de movimiento.' : `Siguiendo la velocidad del carro. Precisión del GPS: ±${Math.round(prec)} m.`);
+
+  const filas = [
+    ['Velocidad', { directa: 'la entrega el GPS', calculada: 'calculada con la posición', ninguna: 'sin datos' }[vel.fuente]],
+    ['Lecturas', lecturas ? `${lecturas}, una cada ${vel.cada.toFixed(1)} s` : 'ninguna'],
+    ['Precisión', lecturas ? `±${Math.round(prec)} m` : 'sin datos'],
+    ['Sensor de movimiento', !sensor.visto ? (movNegado ? 'permiso rechazado' : 'no disponible') : sensor.activo ? `activo, compensa ${sensor.retraso.toFixed(1)} s` : 'aprendiendo; acelera y frena unas veces'],
+    ['Último error', error || 'ninguno'],
+    ['Navegador', (navigator.userAgent.match(/(?:Chrome|Version)\/[\d.]+/) || ['desconocido'])[0].replace('/', ' ')],
+  ];
+  $('datos').replaceChildren(...filas.flatMap(([k, v]) => [['dt', k], ['dd', v]].map(([t, x]) => { const n = document.createElement(t); n.textContent = x; return n; })));
+}
+setInterval(() => { if (prendido && modo === 'carro') { rescatar(); estadoGps(); } }, 1000);
+
+// Acelerómetro del celular: reacciona al instante, mientras el GPS llega tarde.
+let oyendo = false;
+function movimiento(e) {
+  if (!prendido || modo !== 'carro' || !sensor) return;
+  const a = e.acceleration, g = e.accelerationIncludingGravity;
+  if (!a || a.x === null || !g || g.x === null) return;
+  const t = ahora();
+  sensor.mover([a.x, a.y, a.z], [g.x - a.x, g.y - a.y, g.z - a.z], t);
+  if (sensor.activo && t - tAcel > 0.03) { tAcel = t; enviar({ acel: sensor.aceleracion() }); }
+}
+function oirMovimiento() { // en iPhone el permiso solo se puede pedir durante un toque
+  if (oyendo || typeof DeviceMotionEvent === 'undefined') return;
+  const oir = () => { if (!oyendo) { oyendo = true; addEventListener('devicemotion', movimiento); } };
+  if (DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().then((r) => { movNegado = r !== 'granted'; if (!movNegado) oir(); }).catch(() => {});
+  else oir();
+}
 
 // ---------- controles ----------
 const reposo = () => aviso(modo === 'carro'
@@ -205,6 +264,7 @@ const reposo = () => aviso(modo === 'carro'
   : 'Mantén presionado el acelerador para simular que manejas.');
 
 async function llave() {
+  if (!prendido && modo === 'carro') oirMovimiento();
   if (prendido) {
     prendido = false; enviar({ encender: false }); dejarDeSeguir(); bloqueo?.release?.().catch(() => {}); bloqueo = null; reposo();
   } else {
@@ -229,7 +289,7 @@ document.addEventListener('visibilitychange', () => {
 
 function cambiarModo(m) {
   if (m === modo) return;
-  modo = m; soltar(); enviar({ modo });
+  modo = m; soltar(); if (prendido && m === 'carro') oirMovimiento(); enviar({ modo });
   $('m-carro').setAttribute('aria-pressed', m === 'carro'); $('m-prueba').setAttribute('aria-pressed', m === 'prueba');
   $('pedales').classList.toggle('solo', m === 'carro');
   $('gas').textContent = m === 'carro' ? 'Acelerar en neutro' : 'Acelerador';

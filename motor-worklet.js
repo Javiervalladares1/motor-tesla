@@ -51,7 +51,7 @@ class Motor {
     this.estado = 'apagado'; // apagado | arranque | encendido
     this.tEstado = 0;
     this.gas = 0; this.freno = 0;
-    this.v = 0; this.a = 0; this.vSuave = 0; this.edadGps = 99;
+    this.v = 0; this.a = 0; this.vSuave = 0; this.edadGps = 99; this.edadAcel = 99;
     this.marcha = 0; this.tCambio = 9; this.tipoCambio = 0;
     this.rpm = 0; this.carga = 0; this.cargaPrevia = 0;
     this.fase = 0; this.cil = 0;
@@ -73,7 +73,7 @@ class Motor {
   }
 
   encender() { if (this.estado === 'apagado') { this.estado = 'arranque'; this.tEstado = 0; } }
-  apagar() { this.estado = 'apagado'; this.tEstado = 0; }
+  apagar() { this.estado = 'apagado'; this.tEstado = 0; this.v = this.a = 0; this.edadGps = 99; }
 
   cambiarModo(modo) {
     this.modo = modo; this.v = this.vSuave = this.a = 0; this.gas = this.freno = 0;
@@ -84,14 +84,17 @@ class Motor {
   gps(v) {
     const dt = lim(this.edadGps, 0.2, 3), r = v - this.v;
     if (this.edadGps > 8) { this.v = v; this.a = 0; }
-    else { this.v += 0.7 * r; this.a = lim(this.a + 0.55 * r / dt, -10, 10); }
+    else { this.v += 0.7 * r; if (this.edadAcel > 0.3) this.a = lim(this.a + 0.55 * r / dt, -10, 10); }
     if (v < 0.6) { this.v = 0; this.a = 0; }
     this.edadGps = 0;
   }
 
+  // Aceleración del sensor del celular (m/s²), ya orientada hacia adelante
+  acel(a) { this.a = this.v === 0 && a < 0.7 ? 0 : a; this.edadAcel = 0; }
+
   control(dt) {
     const m = this.m;
-    this.tEstado += dt; this.tCambio += dt; this.edadGps += dt;
+    this.tEstado += dt; this.tCambio += dt; this.edadGps += dt; this.edadAcel += dt;
 
     let pide;
     if (this.modo === 'prueba') {
@@ -101,10 +104,10 @@ class Motor {
       this.vSuave = this.v;
       pide = this.gas;
     } else {
-      if (this.edadGps < 1.6) this.v = Math.max(0, this.v + this.a * dt);
+      if (this.edadGps < 1.6 || (this.edadAcel < 0.3 && this.edadGps < 6)) this.v = Math.max(0, this.v + this.a * dt);
       else this.a *= Math.exp(-dt / 0.5);
       if (this.edadGps > 20) this.v *= Math.exp(-dt / 2); // túnel largo o GPS perdido
-      this.vSuave += (this.v - this.vSuave) * (1 - Math.exp(-dt / 0.25));
+      this.vSuave += (this.v - this.vSuave) * (1 - Math.exp(-dt / (this.edadAcel < 0.3 ? 0.12 : 0.25)));
       if (this.v === 0 && this.vSuave < 0.05) this.vSuave = 0;
       pide = this.vSuave > 0.8 ? lim((this.a + 0.35 + this.vSuave * 0.012) / 3.2, 0, 1) : this.gas;
     }
@@ -249,6 +252,7 @@ if (typeof registerProcessor === 'function') {
         if (d.gas !== undefined) m.gas = d.gas;
         if (d.freno !== undefined) m.freno = d.freno;
         if (d.gps !== undefined) m.gps(d.gps);
+        if (d.acel !== undefined) m.acel(d.acel);
         if (d.encender === true) m.encender();
         if (d.encender === false) m.apagar();
       };
